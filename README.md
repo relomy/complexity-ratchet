@@ -94,9 +94,18 @@ change here can't silently affect every caller repo's CI on its next run.
 - Requires enough git history to compute a merge-base; a shallow checkout
   can make that fail.
 
-## Local development
+## Development
 
 ```bash
-pip install pytest radon
-pytest -q
+uv sync --locked --all-groups
+uv run ruff check
+uv run ty check
+uv run xenon --max-absolute B .
+uv run pytest
+uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check .
+uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check --local .
 ```
+
+The lint setup follows [py-standard](https://github.com/relomy/py-standard) v0.3.0:
+Ruff's default rules plus the base families in `extend-select`. `--local` also
+checks that `.venv` matches `uv.lock`.
