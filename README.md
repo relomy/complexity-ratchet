@@ -94,13 +94,6 @@ change here can't silently affect every caller repo's CI on its next run.
 - Requires enough git history to compute a merge-base; a shallow checkout
   can make that fail.
 
-## Local development
-
-```bash
-pip install pytest radon
-pytest -q
-```
-
 ## Development
 
 ```bash
