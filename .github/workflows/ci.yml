@@ -11,12 +11,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
 
       - name: Install dependencies
-        run: pip install --disable-pip-version-check pytest radon
+        run: uv sync --locked --all-groups --python 3.11
+
+      - name: Ruff
+        run: uv run ruff check
+
+      - name: ty
+        run: uv run ty check
+
+      - name: xenon
+        run: uv run xenon --max-absolute B .
+
+      - name: py-standard
+        run: uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check .
 
       - name: Pytest
-        run: pytest -q
+        run: uv run pytest -q
