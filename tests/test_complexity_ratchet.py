@@ -430,7 +430,10 @@ def _nul(*records):
 @pytest.mark.parametrize(
     ("output", "expected"),
     [
-        (_nul("A", "new.py", "M", "pkg/mod.py"), {"new.py": "new.py", "pkg/mod.py": "pkg/mod.py"}),
+        (
+            _nul("A", "new.py", "M", "pkg/mod.py"),
+            {"new.py": "new.py", "pkg/mod.py": "pkg/mod.py"},
+        ),
         (_nul("R100", "old.py", "new.py"), {"new.py": "old.py"}),
         (_nul("R087", "old.py", "new.txt"), {}),
         (_nul("R100", "old.txt", "new.py"), {"new.py": "new.py"}),
@@ -449,9 +452,7 @@ def test_check_revisions_moved_file_with_new_complex_function(tmp_path):
     (repo / "pkg" / "sub").mkdir()
     _git(repo, "mv", "pkg/a.py", "pkg/sub/a.py")
     moved = repo / "pkg" / "sub" / "a.py"
-    moved.write_text(
-        moved.read_text() + "\n\n" + _compact_complex_source("fresh")
-    )
+    moved.write_text(moved.read_text() + "\n\n" + _compact_complex_source("fresh"))
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "move and add")
 
@@ -467,9 +468,7 @@ def test_check_worktree_moved_file_with_new_complex_function(tmp_path):
     (repo / "pkg" / "sub").mkdir()
     _git(repo, "mv", "pkg/a.py", "pkg/sub/a.py")
     moved = repo / "pkg" / "sub" / "a.py"
-    moved.write_text(
-        moved.read_text() + "\n\n" + _compact_complex_source("fresh")
-    )
+    moved.write_text(moved.read_text() + "\n\n" + _compact_complex_source("fresh"))
 
     violations = ratchet.check_worktree(base_rev, repo_root=repo)
 
