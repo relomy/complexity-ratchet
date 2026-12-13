@@ -102,10 +102,10 @@ uv run ruff check
 uv run ty check
 uv run xenon --max-absolute B .
 uv run pytest
-uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check .
-uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check --local .
+uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check .
+uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check --local .
 ```
 
-The lint setup follows [py-standard](https://github.com/relomy/py-standard) v0.3.0:
+The lint setup follows [py-standard](https://github.com/relomy/py-standard) v0.3.1:
 Ruff's default rules plus the base families in `extend-select`. `--local` also
 checks that `.venv` matches `uv.lock`.
