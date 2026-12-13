@@ -127,7 +127,9 @@ def get_worktree_changed_python_files(
         ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base_rev, "--"],
         cwd=cwd,
     )
-    untracked_output = run_git(["ls-files", "-z", "--others", "--exclude-standard"], cwd=cwd)
+    untracked_output = run_git(
+        ["ls-files", "-z", "--others", "--exclude-standard"], cwd=cwd
+    )
     paths = _parse_name_status(tracked_output)
     for line in untracked_output.split("\0"):
         if line.endswith(".py"):
@@ -324,7 +326,9 @@ def check_worktree(base_rev: str, repo_root: Path | None = None) -> list[Violati
             cwd=repo_root,
             source_paths=changed_files,
         )
-        head_paths = materialize_worktree_files(list(changed_files), head_dir, repo_root)
+        head_paths = materialize_worktree_files(
+            list(changed_files), head_dir, repo_root
+        )
 
         base_json = run_radon_json(base_paths, cwd=base_dir)
         head_json = run_radon_json(head_paths, cwd=head_dir)
