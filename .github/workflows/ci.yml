@@ -26,7 +26,7 @@ jobs:
         run: uv run xenon --max-absolute B .
 
       - name: py-standard
-        run: uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check .
+        run: uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check .
 
       - name: Pytest
         run: uv run pytest -q
