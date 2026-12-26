@@ -1,0 +1,21 @@
+name: PR title
+
+# Separate from ci.yml so that editing a title re-runs this check without the
+# full suite. Keep the job name `pr-title`, and give the job no `if:` or path
+# filter that could skip it, so that it can be a required check.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: PR title subject
+        run: uv run --locked --python 3.13 --only-dev py-standard-commit-subject "$PR_TITLE"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
