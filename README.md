@@ -98,6 +98,7 @@ change here can't silently affect every caller repo's CI on its next run.
 
 ```bash
 uv sync --locked --all-groups
+uv run ruff format --check
 uv run ruff check
 uv run ty check
 uv run xenon --max-absolute B .

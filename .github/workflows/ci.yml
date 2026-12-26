@@ -10,11 +10,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v5
 
       - name: Install dependencies
         run: uv sync --locked --all-groups --python 3.11
+
+      - name: Ruff format
+        run: uv run ruff format --check
 
       - name: Ruff
         run: uv run ruff check
@@ -30,3 +35,10 @@ jobs:
 
       - name: Pytest
         run: uv run pytest -q
+
+      # Pushes to main have nothing to compare: HEAD is its own merge-base with origin/main.
+      - name: Complexity ratchet (self-check)
+        if: github.event_name == 'pull_request'
+        uses: ./
+        with:
+          python-command: "uv run python"
