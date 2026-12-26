@@ -103,10 +103,28 @@ uv run ruff check
 uv run ty check
 uv run xenon --max-absolute B .
 uv run pytest
-uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check .
-uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check --local .
+uv run --locked --isolated --python 3.13 --only-dev py-standard-check .
+uv run --locked --isolated --python 3.13 --only-dev py-standard-check --local .
 ```
 
-The lint setup follows [py-standard](https://github.com/relomy/py-standard) v0.3.1:
+The lint setup follows [py-standard](https://github.com/relomy/py-standard) v0.4.0:
 Ruff's default rules plus the base families in `extend-select`. `--local` also
-checks that `.venv` matches `uv.lock`.
+checks that `.venv` matches `uv.lock`. py-standard is a dev dependency that needs
+Python 3.13, while this project supports 3.11, so its commands run in a separate
+environment (`--isolated`) that leaves `.venv` as it is.
+
+### Commit subjects
+
+Commit subjects and PR titles follow `type(scope): lowercase summary`, with the
+scope optional and no trailing period. The types are feat, fix, perf, refactor,
+test, docs, build, ci and chore. CI checks PR titles. Enable the `commit-msg`
+hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The setting is shared by every worktree of the clone, so a worktree on a commit
+without `.githooks/` runs no hook, and Git no longer runs hooks in `.git/hooks`.
+The first commit needs network access if uv has not cached Python 3.13 and the
+dev tools yet.

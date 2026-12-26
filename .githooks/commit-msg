@@ -1,0 +1,3 @@
+#!/bin/sh
+# py-standard needs Python 3.13; this project supports 3.11. --isolated leaves .venv alone.
+exec uv run --frozen --isolated --python 3.13 --only-dev py-standard-commit-subject --file "$1"

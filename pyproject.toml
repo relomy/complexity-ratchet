@@ -20,6 +20,7 @@ py-modules = ["complexity_ratchet"]
 
 [dependency-groups]
 dev = [
+    "py-standard ; python_full_version >= '3.13'",
     "pytest",
     "ruff==0.17.7",
     "ty==1.4.0",
@@ -38,3 +39,6 @@ error-on-warning = true
 
 [tool.ty.src]
 exclude = []
+
+[tool.uv.sources]
+py-standard = { git = "https://github.com/relomy/py-standard", rev = "v0.4.0" }
