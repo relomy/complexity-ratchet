@@ -7,6 +7,7 @@ It compares functions and methods (not classes — see below) between the
 merge-base of `origin/main` and the head revision, for files that changed
 between those two points, and fails when:
 
+- a changed file does not parse, or
 - a function/method exists only at head and its complexity is worse than
   grade B (complexity > 10), or
 - a function/method exists at both revisions, its complexity increased, and
@@ -95,6 +96,8 @@ change here can't silently affect every caller repo's CI on its next run.
 - A block renamed and made more complex in the same change is treated as
   "new" (checked against the grade-B bar) rather than as a regression of
   the old block, since blocks are matched by qualified name.
+- A file that did not parse at the base revision has nothing to compare
+  against, so all its blocks are checked as new.
 - Requires enough git history to compute a merge-base; a shallow checkout
   can make that fail.
 

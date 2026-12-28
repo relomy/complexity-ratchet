@@ -683,3 +683,103 @@ def test_main_reports_unreadable_changed_file(tmp_path, monkeypatch, capsys):
 
     assert ratchet.main(["--base", base_rev]) == 1
     assert "could not read every changed file: pkg/a.py" in capsys.readouterr().out
+
+
+def _repo_with_syntax_error_and_regression(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "pkg" / "a.py").write_text(_grade_c_source(extra_branches=1))
+    (repo / "broken.py").write_text("def (\n")
+    return repo, base_rev
+
+
+def _assert_reports_broken_file_and_regression(exit_code, output):
+    assert exit_code == 1
+    assert "broken.py: could not be parsed: " in output
+    assert "pkg/a.py::busy complexity increased" in output
+
+
+def test_main_worktree_syntax_error_is_reported(tmp_path, monkeypatch, capsys):
+    repo, base_rev = _repo_with_syntax_error_and_regression(tmp_path)
+    monkeypatch.chdir(repo)
+
+    exit_code = ratchet.main(["--base", base_rev, "--worktree"])
+
+    _assert_reports_broken_file_and_regression(exit_code, capsys.readouterr().out)
+
+
+def test_main_revisions_syntax_error_is_reported(tmp_path, monkeypatch, capsys):
+    repo, base_rev = _repo_with_syntax_error_and_regression(tmp_path)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "break")
+    monkeypatch.chdir(repo)
+
+    exit_code = ratchet.main(["--base", base_rev])
+
+    _assert_reports_broken_file_and_regression(exit_code, capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("mode", [["--worktree"], []])
+def test_main_undecodable_file_is_reported(tmp_path, monkeypatch, capsys, mode):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "binary.py").write_bytes(b"x = '\xff\xfe'\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "binary")
+    monkeypatch.chdir(repo)
+
+    assert ratchet.main(["--base", base_rev, *mode]) == 1
+    assert "binary.py: could not be parsed: " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("source", "failures"), [("x = 1\n", 0), (None, 1)])
+def test_file_unparsable_at_base_is_checked_as_new(tmp_path, capsys, source, failures):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    (repo / "mod.py").write_text("def (\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "broken")
+    base_rev = _rev(repo)
+    (repo / "mod.py").write_text(source or _grade_c_source())
+
+    violations = ratchet.check_worktree(base_rev, repo_root=repo)
+
+    assert len(violations) == failures
+    assert "mod.py: could not be parsed at the base" in capsys.readouterr().err
+
+
+def test_main_from_subdirectory_reports_unparsable_file(tmp_path, monkeypatch, capsys):
+    repo, base_rev = _repo_with_syntax_error_and_regression(tmp_path)
+    (repo / "docs").mkdir()
+    monkeypatch.chdir(repo / "docs")
+
+    exit_code = ratchet.main(["--base", base_rev, "--worktree"])
+
+    _assert_reports_broken_file_and_regression(exit_code, capsys.readouterr().out)
+
+
+def test_main_unreadable_file_fails_alongside_unparsable_one(
+    tmp_path, monkeypatch, capsys
+):
+    repo, base_rev = _repo_with_syntax_error_and_regression(tmp_path)
+    (repo / "dangling.py").symlink_to("nowhere.py")
+    monkeypatch.chdir(repo)
+
+    assert ratchet.main(["--base", base_rev, "--worktree"]) == 1
+    assert "could not run: dangling.py: " in capsys.readouterr().out
+
+
+def test_main_sparse_checkout_undecodable_file_is_reported(
+    tmp_path, monkeypatch, capsys
+):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "readme.md").write_text("docs\n")
+    (repo / "pkg" / "a.py").write_bytes(b"x = '\xff\xfe'\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "binary")
+    _git(repo, "sparse-checkout", "set", "docs")
+    assert not (repo / "pkg" / "a.py").exists()
+    monkeypatch.chdir(repo)
+
+    assert ratchet.main(["--base", base_rev, "--worktree"]) == 1
+    assert "pkg/a.py: could not be parsed: " in capsys.readouterr().out
