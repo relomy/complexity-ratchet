@@ -23,6 +23,7 @@ complexity is where a real regression would show up anyway.
 Fails when:
   - a function or method exists only at head and its complexity is worse
     than grade B (i.e. complexity > 10), or
+  - a changed file does not parse at head, or
   - a function or method exists at both revisions, its complexity increased,
     and the resulting (head) complexity leaves grade A (i.e. complexity > 5).
     A regression that lands the block anywhere within grade A -- e.g. 1 -> 2,
@@ -81,6 +82,15 @@ class RatchetError(Exception):
     """The check could not be completed, so it must not pass."""
 
 
+@dataclass(frozen=True)
+class ParseFailure:
+    file_path: str
+    error: str
+
+    def describe(self) -> str:
+        return f"{self.file_path}: could not be parsed: {self.error}"
+
+
 def run_git(
     args: list[str],
     cwd: Path | None = None,
@@ -97,6 +107,13 @@ def run_git(
         text=True,
     )
     return result.stdout
+
+
+def read_blob(spec: str, cwd: Path | None = None) -> bytes:
+    """Return a file's committed or indexed bytes, which need not be valid text."""
+    return subprocess.run(
+        ["git", "show", spec], cwd=cwd, check=True, capture_output=True
+    ).stdout
 
 
 def get_merge_base(base_ref: str, head_ref: str, cwd: Path | None = None) -> str:
@@ -224,10 +241,10 @@ def materialize_files_at_revision(
         source = (source_paths or {}).get(file_path, file_path)
         if not file_exists_at_revision(revision, source, cwd=cwd):
             continue
-        content = run_git(["show", f"{revision}:{source}"], cwd=cwd)
+        content = read_blob(f"{revision}:{source}", cwd=cwd)
         target = dest_dir / file_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
+        target.write_bytes(content)
         written.append(target)
     return written
 
@@ -255,7 +272,7 @@ def read_worktree_file(file_path: str, repo_root: Path) -> bytes:
     )
     if not entry.startswith("S "):
         raise RatchetError(f"{file_path}: changed file not found in the working tree")
-    return run_git(["show", f":{file_path}"], cwd=repo_root).encode()
+    return read_blob(f":{file_path}", cwd=repo_root)
 
 
 def require_all_materialized(written: list[Path], file_paths: list[str]) -> None:
@@ -289,6 +306,8 @@ def flatten_blocks(radon_json: dict, root: Path) -> dict[str, dict]:
     """
     blocks: dict[str, dict] = {}
     for file_path, entries in radon_json.items():
+        if isinstance(entries, dict):  # {"error": ...}; see parse_failures
+            continue
         module = Path(file_path).relative_to(root).as_posix()
         for entry in entries:
             if entry.get("type") == "class":
@@ -296,6 +315,41 @@ def flatten_blocks(radon_json: dict, root: Path) -> dict[str, dict]:
             qualified_name = _qualified_name(module, entry)
             blocks[qualified_name] = entry
     return blocks
+
+
+def parse_failures(radon_json: dict, root: Path) -> list[ParseFailure]:
+    """Return the files Radon reported an error for instead of blocks."""
+    return [
+        ParseFailure(Path(file_path).relative_to(root).as_posix(), entries["error"])
+        for file_path, entries in radon_json.items()
+        if isinstance(entries, dict)
+    ]
+
+
+def compare_trees(
+    base_paths: list[Path], base_dir: Path, head_paths: list[Path], head_dir: Path
+) -> list[Violation | ParseFailure]:
+    """Compare materialized base and head files.
+
+    A file that does not parse at head is a failure. One that does not parse at
+    the base has no blocks to compare with, so its head blocks count as new.
+    """
+    base_json = run_radon_json(base_paths, cwd=base_dir)
+    head_json = run_radon_json(head_paths, cwd=head_dir)
+
+    failures = parse_failures(head_json, head_dir)
+    failed_at_head = {failure.file_path for failure in failures}
+    for failure in parse_failures(base_json, base_dir):
+        if failure.file_path not in failed_at_head:
+            print(
+                f"{failure.file_path}: could not be parsed at the base revision, "
+                "so its blocks are checked as new",
+                file=sys.stderr,
+            )
+
+    base_blocks = flatten_blocks(base_json, base_dir)
+    head_blocks = flatten_blocks(head_json, head_dir)
+    return [*failures, *compare_blocks(base_blocks, head_blocks)]
 
 
 def _qualified_name(module: str, entry: dict) -> str:
@@ -348,7 +402,7 @@ def compare_blocks(
 
 def check_revisions(
     base_rev: str, head_rev: str, repo_root: Path | None = None
-) -> list[Violation]:
+) -> list[Violation | ParseFailure]:
     repo_root = repo_root or Path.cwd()
     changed_files = get_changed_python_files(base_rev, head_rev, cwd=repo_root)
     if not changed_files:
@@ -373,16 +427,12 @@ def check_revisions(
         )
         require_all_materialized(head_paths, list(changed_files))
 
-        base_json = run_radon_json(base_paths, cwd=base_dir)
-        head_json = run_radon_json(head_paths, cwd=head_dir)
-
-        base_blocks = flatten_blocks(base_json, base_dir)
-        head_blocks = flatten_blocks(head_json, head_dir)
-
-    return compare_blocks(base_blocks, head_blocks)
+        return compare_trees(base_paths, base_dir, head_paths, head_dir)
 
 
-def check_worktree(base_rev: str, repo_root: Path | None = None) -> list[Violation]:
+def check_worktree(
+    base_rev: str, repo_root: Path | None = None
+) -> list[Violation | ParseFailure]:
     """Compare ``base_rev`` with the current working tree before committing.
 
     ``repo_root`` may be any directory inside the working tree.
@@ -413,13 +463,7 @@ def check_worktree(base_rev: str, repo_root: Path | None = None) -> list[Violati
             list(changed_files), head_dir, repo_root
         )
 
-        base_json = run_radon_json(base_paths, cwd=base_dir)
-        head_json = run_radon_json(head_paths, cwd=head_dir)
-
-        base_blocks = flatten_blocks(base_json, base_dir)
-        head_blocks = flatten_blocks(head_json, head_dir)
-
-    return compare_blocks(base_blocks, head_blocks)
+        return compare_trees(base_paths, base_dir, head_paths, head_dir)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -460,7 +504,9 @@ def run_check(argv: list[str] | None) -> int:
     if violations:
         for violation in violations:
             print(violation.describe())
-        print("::error::complexity ratchet found regressions in touched code")
+        print(
+            "::error::complexity ratchet found regressions or unparsable files in touched code"
+        )
         return 1
 
     return 0
