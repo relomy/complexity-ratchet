@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2](https://github.com/relomy/complexity-ratchet/compare/v0.1.1...v0.1.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* check the whole repository when run from a subdirectory ([#22](https://github.com/relomy/complexity-ratchet/issues/22)) ([c08a113](https://github.com/relomy/complexity-ratchet/commit/c08a1135bb1c8010cae4356d23c09b51512b4808)), closes [#20](https://github.com/relomy/complexity-ratchet/issues/20)
+* recognise unstaged moves in worktree mode ([#19](https://github.com/relomy/complexity-ratchet/issues/19)) ([32259b7](https://github.com/relomy/complexity-ratchet/commit/32259b75ed12ee405a89a5658d2f37ff14625684)), closes [#7](https://github.com/relomy/complexity-ratchet/issues/7)
+* report changed files that do not parse instead of crashing ([#23](https://github.com/relomy/complexity-ratchet/issues/23)) ([737207e](https://github.com/relomy/complexity-ratchet/commit/737207e775d69ab19e70c06d271ab8cdcd90c460)), closes [#21](https://github.com/relomy/complexity-ratchet/issues/21)
+
 ## [0.1.1](https://github.com/relomy/complexity-ratchet/compare/v0.1.0...v0.1.1) (2026-11-05)
 
 
