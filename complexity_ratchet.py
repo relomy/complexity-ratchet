@@ -40,9 +40,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,10 +77,17 @@ class Violation:
         )
 
 
-def run_git(args: list[str], cwd: Path | None = None) -> str:
+def run_git(
+    args: list[str],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    stdin: str | None = None,
+) -> str:
     result = subprocess.run(
         ["git", *args],
         cwd=cwd,
+        env=None if env is None else {**os.environ, **env},
+        input=stdin,
         check=True,
         capture_output=True,
         text=True,
@@ -119,22 +130,57 @@ def get_changed_python_files(
     return _parse_name_status(output)
 
 
+@contextmanager
+def index_with_untracked_python_files(
+    cwd: Path | None = None,
+) -> Generator[dict[str, str]]:
+    """Yield the environment for git commands to see untracked Python files in the index.
+
+    Git only pairs a move when both ends are in the index, so untracked files are
+    marked intent-to-add in a temporary copy of it. The real index is not written,
+    and intent-to-add stores no file content in the repository.
+    """
+    untracked_output = run_git(
+        ["ls-files", "-z", "--others", "--exclude-standard"], cwd=cwd
+    )
+    untracked = [p for p in untracked_output.split("\0") if p.endswith(".py")]
+    index_path = Path(cwd or ".") / run_git(
+        ["rev-parse", "--git-path", "index"], cwd=cwd
+    ).removesuffix("\n")
+
+    with tempfile.TemporaryDirectory() as index_tmp:
+        temp_index = Path(index_tmp) / "index"
+        if index_path.is_file():
+            # copy2 keeps the mtime, which git uses to spot same-second edits.
+            shutil.copy2(index_path, temp_index)
+        env = {"GIT_INDEX_FILE": str(temp_index), "GIT_LITERAL_PATHSPECS": "1"}
+        if untracked:
+            run_git(
+                [
+                    "add",
+                    "--intent-to-add",
+                    "--sparse",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                cwd=cwd,
+                env=env,
+                stdin="".join(f"{path}\0" for path in untracked),
+            )
+        yield env
+
+
 def get_worktree_changed_python_files(
     base_rev: str, cwd: Path | None = None
 ) -> dict[str, str]:
     """Return {worktree path: base path} for tracked and untracked Python files changed from ``base_rev``."""
-    tracked_output = run_git(
-        ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base_rev, "--"],
-        cwd=cwd,
-    )
-    untracked_output = run_git(
-        ["ls-files", "-z", "--others", "--exclude-standard"], cwd=cwd
-    )
-    paths = _parse_name_status(tracked_output)
-    for line in untracked_output.split("\0"):
-        if line.endswith(".py"):
-            paths.setdefault(line, line)
-    return dict(sorted(paths.items()))
+    with index_with_untracked_python_files(cwd) as env:
+        output = run_git(
+            ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base_rev, "--"],
+            cwd=cwd,
+            env=env,
+        )
+    return dict(sorted(_parse_name_status(output).items()))
 
 
 def file_exists_at_revision(
