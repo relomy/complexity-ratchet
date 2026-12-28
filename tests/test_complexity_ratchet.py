@@ -606,3 +606,80 @@ def test_check_worktree_leaves_index_untouched_when_git_fails(
         ratchet.check_worktree(base_rev, repo_root=repo)
 
     assert _index_and_objects(repo)[0] == before
+
+
+def _repo_with_regression_outside_subdirectory(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "pkg" / "a.py").write_text(_grade_c_source(extra_branches=1))
+    (repo / "new_mod.py").write_text(_grade_c_source())
+    return repo, base_rev
+
+
+def test_check_worktree_from_subdirectory_matches_root(tmp_path):
+    repo, base_rev = _repo_with_regression_outside_subdirectory(tmp_path)
+
+    violations = ratchet.check_worktree(base_rev, repo_root=repo / "docs")
+
+    assert violations == ratchet.check_worktree(base_rev, repo_root=repo)
+    assert {v.qualified_name for v in violations} == {
+        "new_mod.py::busy",
+        "pkg/a.py::busy",
+    }
+
+
+def test_main_worktree_from_subdirectory_fails(tmp_path, monkeypatch, capsys):
+    repo, base_rev = _repo_with_regression_outside_subdirectory(tmp_path)
+    monkeypatch.chdir(repo / "docs")
+
+    assert ratchet.main(["--base", base_rev, "--worktree"]) == 1
+    assert "pkg/a.py" in capsys.readouterr().out
+
+
+def test_check_revisions_from_subdirectory_with_relative_diffs(tmp_path):
+    repo, base_rev = _repo_with_regression_outside_subdirectory(tmp_path)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "grow")
+    _git(repo, "config", "diff.relative", "true")
+    (repo / "docs").mkdir(exist_ok=True)
+
+    violations = ratchet.check_revisions(base_rev, _rev(repo), repo_root=repo / "docs")
+
+    assert {v.qualified_name for v in violations} == {
+        "new_mod.py::busy",
+        "pkg/a.py::busy",
+    }
+
+
+def test_check_worktree_missing_file_is_an_error(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "dangling.py").symlink_to("nowhere.py")
+
+    with pytest.raises(ratchet.RatchetError, match="dangling.py"):
+        ratchet.check_worktree(base_rev, repo_root=repo)
+
+
+def test_check_worktree_sparse_checkout_reads_excluded_files_from_index(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "readme.md").write_text("docs\n")
+    (repo / "pkg" / "a.py").write_text(_grade_c_source(extra_branches=1))
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "grow")
+    _git(repo, "sparse-checkout", "set", "docs")
+    assert not (repo / "pkg" / "a.py").exists()
+
+    violations = ratchet.check_worktree(base_rev, repo_root=repo)
+
+    assert [v.qualified_name for v in violations] == ["pkg/a.py::busy"]
+
+
+def test_main_reports_unreadable_changed_file(tmp_path, monkeypatch, capsys):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    (repo / "pkg" / "a.py").write_text(_grade_c_source(extra_branches=1))
+    _git(repo, "commit", "-q", "-a", "-m", "grow")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(ratchet, "file_exists_at_revision", lambda *a, **k: False)
+
+    assert ratchet.main(["--base", base_rev]) == 1
+    assert "could not read every changed file: pkg/a.py" in capsys.readouterr().out

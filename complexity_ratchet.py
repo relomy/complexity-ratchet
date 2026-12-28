@@ -77,6 +77,10 @@ class Violation:
         )
 
 
+class RatchetError(Exception):
+    """The check could not be completed, so it must not pass."""
+
+
 def run_git(
     args: list[str],
     cwd: Path | None = None,
@@ -124,7 +128,16 @@ def get_changed_python_files(
 ) -> dict[str, str]:
     """Return {head path: base path} for changed Python files (differ only on renames)."""
     output = run_git(
-        ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR", base_rev, head_rev],
+        [
+            "diff",
+            "--no-relative",
+            "--name-status",
+            "-z",
+            "-M",
+            "--diff-filter=ACMR",
+            base_rev,
+            head_rev,
+        ],
         cwd=cwd,
     )
     return _parse_name_status(output)
@@ -225,14 +238,31 @@ def materialize_worktree_files(
     """Copy current working-tree files into ``dest_dir`` preserving their paths."""
     written: list[Path] = []
     for file_path in file_paths:
-        source = repo_root / file_path
-        if not source.is_file():
-            continue
         target = dest_dir / file_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(source.read_bytes())
+        target.write_bytes(read_worktree_file(file_path, repo_root))
         written.append(target)
     return written
+
+
+def read_worktree_file(file_path: str, repo_root: Path) -> bytes:
+    """Return a changed file's content, from the index if sparse checkout left it out."""
+    source = repo_root / file_path
+    if source.is_file():
+        return source.read_bytes()
+    entry = run_git(
+        ["--literal-pathspecs", "ls-files", "-t", "--", file_path], repo_root
+    )
+    if not entry.startswith("S "):
+        raise RatchetError(f"{file_path}: changed file not found in the working tree")
+    return run_git(["show", f":{file_path}"], cwd=repo_root).encode()
+
+
+def require_all_materialized(written: list[Path], file_paths: list[str]) -> None:
+    if len(written) != len(file_paths):
+        raise RatchetError(
+            "could not read every changed file: " + ", ".join(file_paths)
+        )
 
 
 def run_radon_json(paths: list[Path], cwd: Path) -> dict:
@@ -341,6 +371,7 @@ def check_revisions(
         head_paths = materialize_files_at_revision(
             head_rev, list(changed_files), head_dir, cwd=repo_root
         )
+        require_all_materialized(head_paths, list(changed_files))
 
         base_json = run_radon_json(base_paths, cwd=base_dir)
         head_json = run_radon_json(head_paths, cwd=head_dir)
@@ -352,8 +383,14 @@ def check_revisions(
 
 
 def check_worktree(base_rev: str, repo_root: Path | None = None) -> list[Violation]:
-    """Compare ``base_rev`` with the current working tree before committing."""
-    repo_root = repo_root or Path.cwd()
+    """Compare ``base_rev`` with the current working tree before committing.
+
+    ``repo_root`` may be any directory inside the working tree.
+    """
+    # Git reports paths from the top of the tree, but lists untracked files
+    # only below the current directory, so work from the top.
+    toplevel = run_git(["rev-parse", "--show-toplevel"], cwd=repo_root)
+    repo_root = Path(toplevel.removesuffix("\n"))
     changed_files = get_worktree_changed_python_files(base_rev, cwd=repo_root)
     if not changed_files:
         return []
@@ -386,6 +423,14 @@ def check_worktree(base_rev: str, repo_root: Path | None = None) -> list[Violati
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return run_check(argv)
+    except RatchetError as error:
+        print(f"::error::complexity ratchet could not run: {error}")
+        return 1
+
+
+def run_check(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--base",
