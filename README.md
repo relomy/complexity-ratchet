@@ -47,7 +47,9 @@ uvx --from 'git+https://github.com/relomy/complexity-ratchet@v0.1.0' \
 ```
 
 `--worktree` compares the base revision with the current working tree and
-includes staged, unstaged, and untracked Python files. `--head` remains the
+includes staged, unstaged, and untracked Python files. Moves are recognised
+whether or not they are staged; this works on a temporary copy of the Git index,
+so your index is not changed. `--head` remains the
 revision-based mode used by the GitHub Action.
 
 The CLI and GitHub Action are released together using semantic version tags.

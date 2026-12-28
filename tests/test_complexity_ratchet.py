@@ -530,3 +530,79 @@ def test_check_worktree_non_ascii_paths(tmp_path):
     violations = ratchet.check_worktree(base_rev, repo_root=repo)
 
     assert {v.qualified_name for v in violations} == {"café.py::busy", "nové.py::fresh"}
+
+
+def _unstaged_move(repo):
+    (repo / "pkg" / "sub").mkdir()
+    (repo / "pkg" / "a.py").rename(repo / "pkg" / "sub" / "a.py")
+    return repo / "pkg" / "sub" / "a.py"
+
+
+def test_check_worktree_unstaged_move_passes(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    _unstaged_move(repo)
+
+    assert ratchet.check_worktree(base_rev, repo_root=repo) == []
+
+
+def test_check_worktree_unstaged_move_with_regression_under_limit_fails(tmp_path):
+    repo, _ = _repo_with_grade_c_module(tmp_path)
+    # Grade B at head: it would pass the new-code bar if the move were missed.
+    source = "def busy(x):\n" + "".join(
+        f"    if x == {i}:\n        return {i}\n" for i in range(5)
+    )
+    (repo / "pkg" / "a.py").write_text(source + "    return -1\n")
+    _git(repo, "commit", "-q", "-a", "-m", "grade B")
+    base_rev = _rev(repo)
+    moved = _unstaged_move(repo)
+    moved.write_text(source + "    if x == 5:\n        return 5\n    return -1\n")
+
+    violations = ratchet.check_worktree(base_rev, repo_root=repo)
+
+    assert len(violations) == 1
+    assert violations[0].qualified_name == "pkg/sub/a.py::busy"
+    assert violations[0].base_complexity == 6
+    assert violations[0].head_complexity == 7
+
+
+def _index_and_objects(repo):
+    objects = sorted(p.name for p in (repo / ".git" / "objects").rglob("*"))
+    return (repo / ".git" / "index").read_bytes(), objects
+
+
+def test_check_worktree_leaves_index_and_objects_untouched(tmp_path):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    moved = _unstaged_move(repo)
+    moved.write_text(_grade_c_source(extra_branches=1))
+    before = _index_and_objects(repo)
+
+    assert ratchet.check_worktree(base_rev, repo_root=repo)
+
+    # The empty blob is the only object an intent-to-add entry may create.
+    index, objects = _index_and_objects(repo)
+    assert index == before[0]
+    empty_blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    assert set(objects) - set(before[1]) <= {empty_blob[:2], empty_blob[2:]}
+
+
+@pytest.mark.parametrize("failing_command", ["add", "diff"])
+def test_check_worktree_leaves_index_untouched_when_git_fails(
+    tmp_path, monkeypatch, failing_command
+):
+    repo, base_rev = _repo_with_grade_c_module(tmp_path)
+    _unstaged_move(repo)
+    before = _index_and_objects(repo)[0]
+    run_git = ratchet.run_git
+
+    def fail_after_running(args, **kwargs):
+        output = run_git(args, **kwargs)
+        if args[0] == failing_command:
+            raise subprocess.CalledProcessError(1, args)
+        return output
+
+    monkeypatch.setattr(ratchet, "run_git", fail_after_running)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        ratchet.check_worktree(base_rev, repo_root=repo)
+
+    assert _index_and_objects(repo)[0] == before
